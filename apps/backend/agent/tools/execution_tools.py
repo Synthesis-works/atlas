@@ -99,7 +99,7 @@ class RunBenchmarkTool(BaseTool):
             },
             "dataset_version_id": {
                 "type": "string",
-                "description": "UUID of the dataset version to run.",
+                "description": "UUID of the dataset VERSION to run (the version_id returned by create_dataset). Do NOT pass the dataset_id.",
             },
             "target_models": {
                 "type": "array",
@@ -113,15 +113,16 @@ class RunBenchmarkTool(BaseTool):
         benchmark_version_id = kwargs.get("benchmark_version_id")
         if benchmark_version_id is None:
             raise ValueError("benchmark_version_id is required")
-        dataset_version_id = kwargs.get("dataset_version_id")
+        # Accept dataset_id as a fallback alias; models sometimes confuse the two.
+        dataset_version_id = kwargs.get("dataset_version_id") or kwargs.get("dataset_id")
         if dataset_version_id is None:
             raise ValueError("dataset_version_id is required")
         target_models = kwargs.get("target_models")
         if target_models is None:
             raise ValueError("target_models is required")
         try:
-            bv_uuid = uuid.UUID(benchmark_version_id)
-            dv_uuid = uuid.UUID(dataset_version_id)
+            bv_uuid = uuid.UUID(str(benchmark_version_id))
+            dv_uuid = uuid.UUID(str(dataset_version_id))
         except ValueError:
             raise ValueError("Invalid benchmark_version_id or dataset_version_id UUID")
 
@@ -140,6 +141,37 @@ class RunBenchmarkTool(BaseTool):
                 "attached and cannot be run. Recreate it via create_benchmark with a "
                 "supported evaluation_method."
             )
+
+        # Validate/resolve dataset_version_id. Agents sometimes pass the dataset_id
+        # (create_dataset returns both "id" and "version_id"); resolve that to the
+        # latest dataset version instead of failing with a DB FK violation that
+        # poisons the session.
+        from atlas_db.models.dataset import Dataset as DBDataset, DatasetVersion as DBDatasetVersion
+
+        dataset_version = (
+            db.query(DBDatasetVersion).filter(DBDatasetVersion.id == dv_uuid).first()
+        )
+        if not dataset_version:
+            dataset = db.query(DBDataset).filter(DBDataset.id == dv_uuid).first()
+            if dataset:
+                dataset_version = (
+                    db.query(DBDatasetVersion)
+                    .filter(DBDatasetVersion.dataset_id == dataset.id)
+                    .order_by(DBDatasetVersion.created_at.desc())
+                    .first()
+                )
+                if not dataset_version:
+                    raise ValueError(
+                        f"Dataset '{dataset_version_id}' exists but has no versions. "
+                        "Create a dataset version first."
+                    )
+                dv_uuid = dataset_version.id
+            else:
+                raise ValueError(
+                    f"Dataset version '{dataset_version_id}' not found. "
+                    "Pass dataset_version_id as the version_id returned by create_dataset "
+                    "(not the dataset id)."
+                )
 
         proj_id = kwargs.get("project_id")
         if not proj_id:
