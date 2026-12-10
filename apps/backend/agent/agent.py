@@ -251,16 +251,16 @@ class AtlasAgent:
                 if task.status == AgentTaskStatus.WAITING_FOR_CLARIFICATION:
                     break
 
-                # Check if we have already answered this clarification
+                # Check if we have already answered this same clarification.
+                # Only an exact fingerprint match counts as a duplicate; a different
+                # clarification must pause for the user. The previous broad fallback
+                # (reuse the last answer for ANY new clarification when any past
+                # clarification existed) caused infinite re-clarification loops.
                 previous_answer = None
                 for item in task.past_clarifications:
                     if item.get("fingerprint") == fingerprint:
                         previous_answer = item.get("answer")
                         break
-                if previous_answer is None and task.past_clarifications:
-                    # Semantic fallback: if the model asks another framing/safety/proposing check
-                    # but we already answered, reuse the user's primary decision response answer.
-                    previous_answer = task.past_clarifications[-1].get("answer")
 
                 if previous_answer is not None:
                     # Duplicate clarification! The user already answered this.
