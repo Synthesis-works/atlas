@@ -89,14 +89,15 @@ class ExecutionApplicationService:
                 session.add(db_exec)
                 session.commit()
         except IntegrityError as err:
+            session = getattr(self.execution_repo, "session", None)
+            if session is not None:
+                session.rollback()
             if idempotency_key is None:
                 raise
             logger.warning(
                 f"Idempotency collision for key {idempotency_key}, resolving to existing execution"
             )
-            session = getattr(self.execution_repo, "session", None)
             if session is not None:
-                session.rollback()
                 from atlas_db.models.execution import Execution as DBExecution
 
                 existing = (
