@@ -148,9 +148,7 @@ class RunBenchmarkTool(BaseTool):
         # poisons the session.
         from atlas_db.models.dataset import Dataset as DBDataset, DatasetVersion as DBDatasetVersion
 
-        dataset_version = (
-            db.query(DBDatasetVersion).filter(DBDatasetVersion.id == dv_uuid).first()
-        )
+        dataset_version = db.query(DBDatasetVersion).filter(DBDatasetVersion.id == dv_uuid).first()
         if not dataset_version:
             dataset = db.query(DBDataset).filter(DBDataset.id == dv_uuid).first()
             if dataset:
