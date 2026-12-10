@@ -172,9 +172,7 @@ def _resolve_or_create_default_project(
 
     name = "Default Project"
     existing = (
-        db.query(Project)
-        .filter(Project.org_id == organization_id, Project.name == name)
-        .first()
+        db.query(Project).filter(Project.org_id == organization_id, Project.name == name).first()
     )
     if existing is not None:
         try:
@@ -339,7 +337,9 @@ class ToolScopeEnforcer:
                 f"Tool execution denied for task owner on project '{project_id}': {exc}"
             ) from exc
 
-    def _authorize_org_mutation(self, *, user_id: uuid.UUID, organization_id: uuid.UUID | None) -> None:
+    def _authorize_org_mutation(
+        self, *, user_id: uuid.UUID, organization_id: uuid.UUID | None
+    ) -> None:
         from atlas_db.models.core import MembershipStatus, OrganizationMember
 
         q = self.db.query(OrganizationMember).filter(
@@ -354,7 +354,9 @@ class ToolScopeEnforcer:
                 "No organization membership found for this user. Join or create an organization before creating a project."
             )
         if member.role not in MUTATE_ROLES:
-            raise ToolScopeDenied("User does not have permission to create projects in this organization.")
+            raise ToolScopeDenied(
+                "User does not have permission to create projects in this organization."
+            )
 
     def _resolve_project_ids(self, tool_name: str, arguments: dict[str, Any]) -> list[uuid.UUID]:
         arg_names = _RESOURCE_ARGUMENTS.get(tool_name, ())

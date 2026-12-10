@@ -125,11 +125,7 @@ class CreateProjectTool(BaseTool):
         name = (kwargs.get("name") or "").strip() or "Default Project"
         description = (kwargs.get("description") or "").strip() or None
 
-        existing = (
-            db.query(Project)
-            .filter(Project.org_id == org_id, Project.name == name)
-            .first()
-        )
+        existing = db.query(Project).filter(Project.org_id == org_id, Project.name == name).first()
         if existing is not None:
             return {
                 "id": str(existing.id),
