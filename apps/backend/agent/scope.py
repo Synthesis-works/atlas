@@ -56,16 +56,22 @@ def _resolve_or_create_default_project(
     *,
     user_id: uuid.UUID,
     organization_id: uuid.UUID | None,
-) -> uuid.UUID | None:
-    """Return a usable project for the caller, creating a default one if needed.
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Return (project_id, organization_id) for the caller, auto-bootstrapping if needed.
 
     This prevents agent runs from falling back to the legacy nil project UUID.
-    Auto-creation is only possible when the caller has an org membership.
+    If the user has no organization/membership, we create a personal workspace
+    (org + owner membership + default project) so benchmark creation "just works".
     """
-    from atlas_db.models.core import MembershipStatus, OrganizationMember, Project
+    from atlas_db.models.core import (
+        MembershipStatus,
+        Organization,
+        OrganizationMember,
+        OrganizationRole,
+        Project,
+    )
 
     if organization_id is None:
-        # Fall back to any organization the user belongs to.
         membership = (
             db.query(OrganizationMember)
             .filter(
@@ -75,9 +81,59 @@ def _resolve_or_create_default_project(
             .order_by(OrganizationMember.created_at.asc())
             .first()
         )
+        if membership is not None:
+            organization_id = membership.organization_id
+
+    if organization_id is None:
+        # Bootstrap a personal workspace for the user.
+        slug = f"personal-{str(user_id).replace('-', '')[:12]}"
+        org = db.query(Organization).filter(Organization.slug == slug).first()
+        if org is None:
+            org = Organization(
+                name="Personal Workspace",
+                slug=slug,
+                display_name="Personal Workspace",
+            )
+            db.add(org)
+            try:
+                db.flush()
+            except Exception:
+                db.rollback()
+                org = db.query(Organization).filter(Organization.slug == slug).first()
+                if org is None:
+                    raise
+        organization_id = org.id
+
+        membership = (
+            db.query(OrganizationMember)
+            .filter(
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.organization_id == organization_id,
+            )
+            .first()
+        )
         if membership is None:
-            return None
-        organization_id = membership.organization_id
+            membership = OrganizationMember(
+                user_id=user_id,
+                organization_id=organization_id,
+                role=OrganizationRole.OWNER,
+                status=MembershipStatus.ACTIVE,
+            )
+            db.add(membership)
+            try:
+                db.flush()
+            except Exception:
+                db.rollback()
+                membership = (
+                    db.query(OrganizationMember)
+                    .filter(
+                        OrganizationMember.user_id == user_id,
+                        OrganizationMember.organization_id == organization_id,
+                    )
+                    .first()
+                )
+                if membership is None:
+                    raise
 
     project = (
         db.query(Project)
@@ -86,7 +142,11 @@ def _resolve_or_create_default_project(
         .first()
     )
     if project is not None:
-        return project.id
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+        return project.id, organization_id
 
     membership = (
         db.query(OrganizationMember)
@@ -98,17 +158,28 @@ def _resolve_or_create_default_project(
         .first()
     )
     if membership is None:
-        return None
+        # Ensure an active owner membership exists for bootstrapped/personal orgs.
+        membership = (
+            db.query(OrganizationMember)
+            .filter(
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.organization_id == organization_id,
+            )
+            .first()
+        )
+        if membership is None:
+            return None, organization_id
 
-    # Name is deterministic so repeated calls don't create duplicates.
     name = "Default Project"
     existing = (
-        db.query(Project)
-        .filter(Project.org_id == organization_id, Project.name == name)
-        .first()
+        db.query(Project).filter(Project.org_id == organization_id, Project.name == name).first()
     )
     if existing is not None:
-        return existing.id
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+        return existing.id, organization_id
 
     project = Project(
         name=name,
@@ -130,9 +201,9 @@ def _resolve_or_create_default_project(
             .first()
         )
         if existing is not None:
-            return existing.id
+            return existing.id, organization_id
         raise
-    return project.id
+    return project.id, organization_id
 
 
 class ToolScopeDenied(RuntimeError):
@@ -213,11 +284,13 @@ class ToolScopeEnforcer:
             if tool.name == "create_benchmark":
                 target_project_id = arguments.get("project_id") or task.project_id
                 if target_project_id is None:
-                    target_project_id = _resolve_or_create_default_project(
+                    target_project_id, resolved_org_id = _resolve_or_create_default_project(
                         self.db,
                         user_id=user_id,
                         organization_id=task.organization_id,
                     )
+                    if resolved_org_id is not None and task.organization_id is None:
+                        task.organization_id = resolved_org_id
                 if target_project_id is None:
                     raise ToolScopeDenied(
                         "No project is available for this task. Create/select a project first "
@@ -264,7 +337,9 @@ class ToolScopeEnforcer:
                 f"Tool execution denied for task owner on project '{project_id}': {exc}"
             ) from exc
 
-    def _authorize_org_mutation(self, *, user_id: uuid.UUID, organization_id: uuid.UUID | None) -> None:
+    def _authorize_org_mutation(
+        self, *, user_id: uuid.UUID, organization_id: uuid.UUID | None
+    ) -> None:
         from atlas_db.models.core import MembershipStatus, OrganizationMember
 
         q = self.db.query(OrganizationMember).filter(
@@ -279,7 +354,9 @@ class ToolScopeEnforcer:
                 "No organization membership found for this user. Join or create an organization before creating a project."
             )
         if member.role not in MUTATE_ROLES:
-            raise ToolScopeDenied("User does not have permission to create projects in this organization.")
+            raise ToolScopeDenied(
+                "User does not have permission to create projects in this organization."
+            )
 
     def _resolve_project_ids(self, tool_name: str, arguments: dict[str, Any]) -> list[uuid.UUID]:
         arg_names = _RESOURCE_ARGUMENTS.get(tool_name, ())

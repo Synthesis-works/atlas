@@ -47,13 +47,15 @@ class ToolExecutor:
             if task.project_id is None and task.created_by_user_id is not None:
                 from apps.backend.agent.scope import _resolve_or_create_default_project
 
-                resolved = _resolve_or_create_default_project(
+                resolved_project_id, resolved_org_id = _resolve_or_create_default_project(
                     db,
                     user_id=task.created_by_user_id,
                     organization_id=task.organization_id,
                 )
-                if resolved is not None:
-                    task.project_id = resolved
+                if resolved_org_id is not None and task.organization_id is None:
+                    task.organization_id = resolved_org_id
+                if resolved_project_id is not None:
+                    task.project_id = resolved_project_id
             elif task.project_id is None and task.organization_id is not None:
                 from atlas_db.repositories.core import ProjectRepository
 
