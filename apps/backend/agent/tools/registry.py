@@ -29,6 +29,7 @@ from apps.backend.agent.tools.execution_tools import (
 )
 from apps.backend.agent.tools.memory_tools import SearchMemoryTool
 from apps.backend.agent.tools.clarification_tool import RequestClarificationTool
+from apps.backend.agent.tools.project_tools import CreateProjectTool, ListProjectsTool
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,8 @@ class ToolRegistry:
     def _register_default_tools(self) -> None:
         default_tools = [
             GetAvailableModelsTool(),
+            ListProjectsTool(),
+            CreateProjectTool(),
             SearchBenchmarksTool(),
             GetBenchmarkTool(),
             GetDatasetTool(),

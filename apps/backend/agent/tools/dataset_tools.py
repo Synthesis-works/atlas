@@ -88,7 +88,13 @@ class CreateDatasetTool(BaseTool):
         if tasks is None:
             raise ValueError("tasks is required")
 
-        proj_id = kwargs.get("project_id") or uuid.UUID("00000000-0000-0000-0000-000000000001")
+        proj_id = kwargs.get("project_id")
+        if not proj_id:
+            raise ValueError(
+                "No project is available for this task. Create a project first (use create_project) "
+                "or provide project_id."
+            )
+        proj_id = uuid.UUID(str(proj_id))
 
         parsed_tasks = []
         for t in tasks:
