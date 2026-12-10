@@ -130,7 +130,13 @@ class CreateBenchmarkTool(BaseTool):
         description = kwargs.get("description", "")
         task_type = kwargs.get("task_type", "general")
         evaluation_method = kwargs.get("evaluation_method", "llm_judge")
-        proj_id = kwargs.get("project_id") or uuid.UUID("00000000-0000-0000-0000-000000000001")
+        proj_id = kwargs.get("project_id")
+        if not proj_id:
+            raise ValueError(
+                "No project is available for this task. Create a project first (use create_project) "
+                "or provide project_id."
+            )
+        proj_id = uuid.UUID(str(proj_id))
         bm_id = uuid.uuid4()
         version_id = uuid.uuid4()
 
