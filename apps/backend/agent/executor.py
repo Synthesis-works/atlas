@@ -44,7 +44,17 @@ class ToolExecutor:
             if tool is None:
                 raise ValueError(f"Tool '{tool_name}' not found in registry")
 
-            if task.project_id is None and task.organization_id is not None:
+            if task.project_id is None and task.created_by_user_id is not None:
+                from apps.backend.agent.scope import _resolve_or_create_default_project
+
+                resolved = _resolve_or_create_default_project(
+                    db,
+                    user_id=task.created_by_user_id,
+                    organization_id=task.organization_id,
+                )
+                if resolved is not None:
+                    task.project_id = resolved
+            elif task.project_id is None and task.organization_id is not None:
                 from atlas_db.repositories.core import ProjectRepository
 
                 org_projects = ProjectRepository(db).list(org_id=task.organization_id)
