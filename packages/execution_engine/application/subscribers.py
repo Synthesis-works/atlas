@@ -67,6 +67,6 @@ class CompositeEventPublisher(EventPublisher):
                     self.logger.error(
                         "Subscriber failed to handle event",
                         subscriber=subscriber.__class__.__name__,
-                        event=event.__class__.__name__,
+                        domain_event=event.__class__.__name__,
                         exc_info=True,
                     )
