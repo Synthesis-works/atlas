@@ -432,7 +432,9 @@ class AtlasAgent:
                         )
                         if prior_fallbacks <= 1:
                             suggested_models = [
-                                m for m in output.get("suggested_models", []) if isinstance(m, str) and m
+                                m
+                                for m in output.get("suggested_models", [])
+                                if isinstance(m, str) and m
                             ]
                             fallback_model = suggested_models[0] if suggested_models else None
                             if fallback_model:
@@ -450,7 +452,11 @@ class AtlasAgent:
                                         )
                                     except Exception:
                                         failed_exec = None
-                                if failed_exec and failed_exec.benchmark_version_id and failed_exec.dataset_version_id:
+                                if (
+                                    failed_exec
+                                    and failed_exec.benchmark_version_id
+                                    and failed_exec.dataset_version_id
+                                ):
                                     task.add_trace(
                                         "PROVIDER_ERROR_FALLBACK_RERUN",
                                         {
@@ -464,8 +470,12 @@ class AtlasAgent:
                                         db,
                                         "run_benchmark",
                                         {
-                                            "benchmark_version_id": str(failed_exec.benchmark_version_id),
-                                            "dataset_version_id": str(failed_exec.dataset_version_id),
+                                            "benchmark_version_id": str(
+                                                failed_exec.benchmark_version_id
+                                            ),
+                                            "dataset_version_id": str(
+                                                failed_exec.dataset_version_id
+                                            ),
                                             "target_models": [fallback_model],
                                         },
                                     )
@@ -475,14 +485,22 @@ class AtlasAgent:
                                             type=AgentDecisionType.TOOL_CALL,
                                             tool_name="run_benchmark",
                                             arguments={
-                                                "benchmark_version_id": str(failed_exec.benchmark_version_id),
-                                                "dataset_version_id": str(failed_exec.dataset_version_id),
+                                                "benchmark_version_id": str(
+                                                    failed_exec.benchmark_version_id
+                                                ),
+                                                "dataset_version_id": str(
+                                                    failed_exec.dataset_version_id
+                                                ),
                                                 "target_models": [fallback_model],
                                             },
                                         ),
                                         rerun_output if isinstance(rerun_output, dict) else None,
                                     )
-                                    if rerun_obs.success and isinstance(rerun_output, dict) and rerun_output.get("status") == "DISPATCHED":
+                                    if (
+                                        rerun_obs.success
+                                        and isinstance(rerun_output, dict)
+                                        and rerun_output.get("status") == "DISPATCHED"
+                                    ):
                                         task.execution_wait_started_at = datetime.now(UTC)
                                         from apps.backend.config import settings as _agent_settings
 
@@ -510,13 +528,18 @@ class AtlasAgent:
                                             "PROVIDER_ERROR_FALLBACK_FAILED",
                                             {
                                                 "fallback_model": fallback_model,
-                                                "error": rerun_obs.error if rerun_obs else "unknown",
+                                                "error": rerun_obs.error
+                                                if rerun_obs
+                                                else "unknown",
                                             },
                                         )
                         else:
                             task.add_trace(
                                 "PROVIDER_ERROR_FALLBACK_SKIPPED",
-                                {"reason": "fallback_rerun_limit_reached", "prior_fallbacks": prior_fallbacks},
+                                {
+                                    "reason": "fallback_rerun_limit_reached",
+                                    "prior_fallbacks": prior_fallbacks,
+                                },
                             )
                 if (
                     tool_name == "generate_report"

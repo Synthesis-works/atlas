@@ -305,7 +305,9 @@ class EvaluateRunTool(BaseTool):
         acc = (passed_count / total_count * 100.0) if total_count > 0 else 0.0
         avg_lat = int(total_latency / total_count) if total_count > 0 else 350
 
-        error_outputs = [r for r in evaluated_results if str(r.get("raw_output", "")).startswith("ERROR:")]
+        error_outputs = [
+            r for r in evaluated_results if str(r.get("raw_output", "")).startswith("ERROR:")
+        ]
         all_provider_errors = total_count > 0 and len(error_outputs) == total_count
 
         response: dict[str, Any] = {
