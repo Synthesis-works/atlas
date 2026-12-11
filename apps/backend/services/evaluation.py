@@ -199,7 +199,11 @@ class EvaluationService:
             score = 0.0
             reasoning = ""
 
-            if method == "numeric":
+            if raw_out.startswith("ERROR:"):
+                passed = False
+                score = 0.0
+                reasoning = f"Execution/provider error (not a model answer): {raw_out[:500]}"
+            elif method == "numeric":
                 import re
 
                 nums_raw = re.findall(r"[-+]?\d*\.\d+|\d+", raw_out)
