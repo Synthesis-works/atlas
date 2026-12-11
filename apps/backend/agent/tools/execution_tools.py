@@ -199,11 +199,20 @@ class RunBenchmarkTool(BaseTool):
             f"{m['provider']}/{m['model']}" for m in all_models if m["available"]
         }
 
+        dispatchable: list[str] = []
+        skipped_models: list[dict[str, str]] = []
         for model in target_models:
             if model not in available_model_names and model not in available_identifiers:
-                raise ValueError(
-                    f"Model '{model}' is not configured/available. Please configure API credentials or host connection."
-                )
+                skipped_models.append({"model": model, "reason": "not configured/available"})
+            else:
+                dispatchable.append(model)
+        if not dispatchable:
+            available = [m["model"] for m in all_models if m.get("available")]
+            raise ValueError(
+                "None of the requested models are configured/available: "
+                + ", ".join(s["model"] for s in skipped_models)
+                + f". Available models: {available[:10]}"
+            )
 
         # Instantiate core ExecutionApplicationService
         from packages.execution_engine.application.execution_app_service import (
@@ -219,7 +228,7 @@ class RunBenchmarkTool(BaseTool):
         service = ExecutionApplicationService(domain_service, execution_repo, benchmark_repo)
 
         created_ids = []
-        for model in target_models:
+        for model in dispatchable:
             execution = service.submit_execution(
                 benchmark_version_id=bv_uuid,
                 dataset_version_id=dv_uuid,
@@ -257,13 +266,13 @@ class RunBenchmarkTool(BaseTool):
             except Exception:
                 pass
 
-        return {
+        result = {
             "benchmark_version_id": benchmark_version_id,
             "execution_ids": created_ids,
-            "models_dispatched": target_models,
+            "models_dispatched": dispatchable,
             "status": "DISPATCHED",
             "message": (
-                f"Successfully submitted {len(target_models)} asynchronous execution(s). "
+                f"Successfully submitted {len(dispatchable)} asynchronous execution(s). "
                 "They run remotely and are NOT immediately complete. Call wait_for_runs with "
                 "these execution_ids: it blocks until every run reaches a terminal state "
                 "(COMPLETED, FAILED, CANCELLED, TIMED_OUT) or the wall-clock deadline, then "
@@ -271,6 +280,14 @@ class RunBenchmarkTool(BaseTool):
                 "final status is COMPLETED."
             ),
         }
+        if skipped_models:
+            result["skipped_models"] = skipped_models
+            result["message"] += (
+                " Skipped unavailable models: "
+                + ", ".join(s["model"] for s in skipped_models)
+                + "."
+            )
+        return result
 
 
 class GetRunStatusTool(BaseTool):
