@@ -419,6 +419,128 @@ class AtlasAgent:
                 # RESUMED -> EVALUATING -> REPORTING -> COMPLETED.
                 if tool_name == "evaluate_run" and isinstance(output, dict):
                     task.status = AgentTaskStatus.EVALUATING
+
+                    # Deterministic fallback: if all outputs were provider/runtime errors,
+                    # auto-rerun with another available model instead of publishing a bogus report.
+                    if output.get("fallback_recommended") and output.get("suggested_models"):
+                        prior_fallbacks = sum(
+                            1
+                            for o in task.observations
+                            if o.tool_name == "evaluate_run"
+                            and isinstance(o.output, dict)
+                            and o.output.get("fallback_recommended")
+                        )
+                        if prior_fallbacks <= 1:
+                            suggested_models = [
+                                m
+                                for m in output.get("suggested_models", [])
+                                if isinstance(m, str) and m
+                            ]
+                            fallback_model = suggested_models[0] if suggested_models else None
+                            if fallback_model:
+                                from atlas_db.models.execution import Execution as DBExecution
+                                import uuid as _uuid
+
+                                exec_id_raw = output.get("execution_id")
+                                failed_exec = None
+                                if exec_id_raw:
+                                    try:
+                                        failed_exec = (
+                                            db.query(DBExecution)
+                                            .filter(DBExecution.id == _uuid.UUID(str(exec_id_raw)))
+                                            .first()
+                                        )
+                                    except Exception:
+                                        failed_exec = None
+                                if (
+                                    failed_exec
+                                    and failed_exec.benchmark_version_id
+                                    and failed_exec.dataset_version_id
+                                ):
+                                    task.add_trace(
+                                        "PROVIDER_ERROR_FALLBACK_RERUN",
+                                        {
+                                            "failed_execution_id": str(exec_id_raw),
+                                            "failed_model": failed_exec.target_model,
+                                            "fallback_model": fallback_model,
+                                        },
+                                    )
+                                    rerun_obs, rerun_output = self.executor.execute_tool(
+                                        task,
+                                        db,
+                                        "run_benchmark",
+                                        {
+                                            "benchmark_version_id": str(
+                                                failed_exec.benchmark_version_id
+                                            ),
+                                            "dataset_version_id": str(
+                                                failed_exec.dataset_version_id
+                                            ),
+                                            "target_models": [fallback_model],
+                                        },
+                                    )
+                                    self.planner.update_plan_on_decision(
+                                        task,
+                                        AgentDecision(
+                                            type=AgentDecisionType.TOOL_CALL,
+                                            tool_name="run_benchmark",
+                                            arguments={
+                                                "benchmark_version_id": str(
+                                                    failed_exec.benchmark_version_id
+                                                ),
+                                                "dataset_version_id": str(
+                                                    failed_exec.dataset_version_id
+                                                ),
+                                                "target_models": [fallback_model],
+                                            },
+                                        ),
+                                        rerun_output if isinstance(rerun_output, dict) else None,
+                                    )
+                                    if (
+                                        rerun_obs.success
+                                        and isinstance(rerun_output, dict)
+                                        and rerun_output.get("status") == "DISPATCHED"
+                                    ):
+                                        task.execution_wait_started_at = datetime.now(UTC)
+                                        from apps.backend.config import settings as _agent_settings
+
+                                        if not _agent_settings.agent_inline_execution_wait:
+                                            task.status = AgentTaskStatus.WAITING_FOR_EXECUTION
+                                            task.waiting_since = datetime.now(UTC)
+                                            task.add_trace(
+                                                "AGENT_TASK_WAITING",
+                                                {
+                                                    "execution_ids": list(task.execution_ids),
+                                                    "resume_mode": "event_driven",
+                                                    "reason": "provider_error_fallback_rerun",
+                                                },
+                                            )
+                                            break
+                                        task.add_trace(
+                                            "EXECUTION_WAIT_STARTED",
+                                            {
+                                                "execution_ids": list(task.execution_ids),
+                                                "reason": "provider_error_fallback_rerun",
+                                            },
+                                        )
+                                    else:
+                                        task.add_trace(
+                                            "PROVIDER_ERROR_FALLBACK_FAILED",
+                                            {
+                                                "fallback_model": fallback_model,
+                                                "error": rerun_obs.error
+                                                if rerun_obs
+                                                else "unknown",
+                                            },
+                                        )
+                        else:
+                            task.add_trace(
+                                "PROVIDER_ERROR_FALLBACK_SKIPPED",
+                                {
+                                    "reason": "fallback_rerun_limit_reached",
+                                    "prior_fallbacks": prior_fallbacks,
+                                },
+                            )
                 if (
                     tool_name == "generate_report"
                     and isinstance(output, dict)

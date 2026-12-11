@@ -305,7 +305,12 @@ class EvaluateRunTool(BaseTool):
         acc = (passed_count / total_count * 100.0) if total_count > 0 else 0.0
         avg_lat = int(total_latency / total_count) if total_count > 0 else 350
 
-        return {
+        error_outputs = [
+            r for r in evaluated_results if str(r.get("raw_output", "")).startswith("ERROR:")
+        ]
+        all_provider_errors = total_count > 0 and len(error_outputs) == total_count
+
+        response: dict[str, Any] = {
             "execution_id": execution_id,
             "status": "EVALUATED",
             "metrics": {
@@ -317,6 +322,30 @@ class EvaluateRunTool(BaseTool):
             },
             "results": evaluated_results,
         }
+
+        if all_provider_errors:
+            suggested = []
+            try:
+                from packages.llm.registry import ModelRegistry
+
+                current_model = (execution.target_model if execution else "") or ""
+                suggested = [
+                    m["model"]
+                    for m in ModelRegistry.get_all_models()
+                    if m.get("available") and m.get("model") != current_model
+                ][:5]
+            except Exception:
+                suggested = []
+            response["status"] = "EVALUATION_ERROR"
+            response["error"] = (
+                "All model outputs were provider/runtime errors (no valid model answers). "
+                "Do not generate a final report from this run. Re-run the benchmark with a "
+                "different available model."
+            )
+            response["fallback_recommended"] = True
+            response["suggested_models"] = suggested
+
+        return response
 
 
 class CompareResultsTool(BaseTool):
