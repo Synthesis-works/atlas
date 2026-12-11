@@ -1,9 +1,21 @@
-import time
 import json
-import urllib.request
+import os
+import time
 import urllib.error
+import urllib.request
+
 from .base import BaseModelAdapter, PredictionResult
-from apps.backend.config import settings
+
+try:
+    from apps.backend.config import settings
+except ImportError:
+
+    class _FallbackSettings:
+        ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        ollama_default_model = os.getenv("OLLAMA_DEFAULT_MODEL", "llama3.2:3b")
+        ollama_timeout = int(os.getenv("OLLAMA_TIMEOUT", "120"))
+
+    settings = _FallbackSettings()
 
 
 class OllamaAdapter(BaseModelAdapter):

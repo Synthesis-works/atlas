@@ -26,6 +26,7 @@ WORKDIR /sandbox
 COPY packages/execution_engine/__init__.py        /app/packages/execution_engine/__init__.py
 COPY packages/execution_engine/container_entry.py /app/packages/execution_engine/container_entry.py
 COPY packages/llm/                                /app/packages/llm/
+COPY apps/backend/schemas/                        /app/apps/backend/schemas/
 COPY apps/backend/adapters/                       /app/apps/backend/adapters/
 COPY apps/backend/worker/prompt_resolver.py       /app/apps/backend/worker/prompt_resolver.py
 
